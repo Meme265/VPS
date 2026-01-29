@@ -1,0 +1,43 @@
+name: SSH-VPS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ssh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3600
+
+    steps:
+      - name: Setup SSH
+        run: |
+          sudo useradd -m -s /bin/bash vps
+          echo "vps:vps123" | sudo chpasswd
+          sudo sed -i 's/^#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
+          sudo systemctl restart ssh
+
+      - name: Install ngrok
+        run: |
+          curl -fsSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc \
+            | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null
+          echo "deb https://ngrok-agent.s3.amazonaws.com buster main" \
+            | sudo tee /etc/apt/sources.list.d/ngrok.list
+          sudo apt update
+          sudo apt install -y ngrok jq
+
+      - name: Authenticate ngrok
+        run: |
+          ngrok config add-authtoken ${{ secrets.NGROK_AUTH_TOKEN }}
+
+      - name: Start SSH tunnel
+        run: |
+          ngrok tcp 22 > /dev/null &
+          sleep 5
+          curl -s http://127.0.0.1:4040/api/tunnels \
+            | jq -r '.tunnels[0].public_url'
+
+      - name: Keep Alive
+        run: |
+          echo "USER: vps"
+          echo "PASS: vps123"
+          while true; do sleep 300; done
